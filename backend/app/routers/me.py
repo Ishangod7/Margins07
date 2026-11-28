@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from ..auth import CurrentUser, get_current_user
+from ..auth import CurrentUser, get_current_user, invalidate_user_cache
 from ..db import supabase_admin
 
 router = APIRouter(tags=["me"])
@@ -438,8 +438,9 @@ def delete_my_account(user: CurrentUser = Depends(get_current_user)):
     except Exception as e:
         raise HTTPException(500, f"Failed to delete auth identity: {e}")
 
-    # Invalidate in-memory cache
+    # Invalidate in-memory caches
     _ME_CACHE.pop(uid, None)
+    invalidate_user_cache(uid)
 
     return {
         "ok": True,

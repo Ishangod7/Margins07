@@ -84,8 +84,8 @@ export default function TermsPage() {
                 TCET Mumbai Department of Artificial Intelligence & Data Science, Division A (Batch 2026–30).
               </li>
               <li>
-                <strong>Credentials:</strong> Registration requires a valid institutional college email address
-                (ending in <code>@tcetmumbai.in</code>) and an active Division A invite code obtained from the Class Representative.
+                <strong>Credentials:</strong> Registration requires a valid email address and an active
+                Division A invite code obtained from the Class Representative.
               </li>
               <li>
                 <strong>Single Account Rule:</strong> Each student is permitted one account only. Impersonation of classmates,

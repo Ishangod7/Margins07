@@ -300,3 +300,75 @@
   border: 0;
 }
 
+.successBanner {
+  padding: 10px 12px;
+  background: #eef6ee;
+  border: 1.5px solid #437841;
+  color: #2b5727;
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin-bottom: 14px;
+  border-radius: 4px;
+  text-align: left;
+}
+
+.infoBanner {
+  padding: 10px 12px;
+  background: #fbf8ec;
+  border: 1.5px dashed #282722;
+  color: #282722;
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin-bottom: 14px;
+  border-radius: 4px;
+  text-align: left;
+}
+
+.warnBox {
+  padding: 10px 12px;
+  background: #feeceb;
+  border: 1.5px solid #d74b42;
+  color: #ab3f38;
+  font-size: 12.5px;
+  line-height: 1.5;
+  border-radius: 4px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.otpInput {
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  padding: 12px 14px;
+}
+
+.secondaryBtn {
+  padding: 10px 12px;
+  border: 1.5px solid #282722;
+  background: #fffdf5;
+  box-shadow: 2px 2px 0 #282722;
+  font-family: "Patrick Hand", cursive;
+  font-size: 15px;
+  font-weight: 600;
+  color: #282722;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  width: 100%;
+}
+
+.secondaryBtn:hover:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 #282722;
+  background: #fbf6e3;
+}
+
+.secondaryBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+

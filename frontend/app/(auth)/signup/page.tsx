@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/client";
 import { API_URL } from "@/lib/api";
 import styles from "../auth.module.css";
 
@@ -38,8 +37,8 @@ export default function SignupPage() {
     }
 
     const emailTrim = email.trim().toLowerCase();
-    if (!emailTrim.endsWith("@tcetmumbai.in") && !emailTrim.includes("admin")) {
-      setError("Please use your official college email address (ending in @tcetmumbai.in).");
+    if (!emailTrim.includes("@") || !emailTrim.includes(".")) {
+      setError("Please enter a valid email address.");
       return;
     }
 
@@ -60,34 +59,24 @@ export default function SignupPage() {
         }),
       });
     } catch {
-      setError("Couldn't reach the server. Is the API running?");
+      setError("Couldn't reach the server. Please try again in a moment.");
       setLoading(false);
       return;
     }
     const body = await res.json().catch(() => ({}));
+    setLoading(false);
 
     if (!res.ok) {
       const d = body.detail;
       setError(typeof d === "string" ? d : "Please check your details (password needs 8+ characters).");
-      setLoading(false);
       return;
     }
 
-    // Account created server-side — now sign in on the client to get an active session
-    const supabase = createClient();
-    const { error: signInErr } = await supabase.auth.signInWithPassword({
-      email: emailTrim,
-      password,
-    });
-
-    setLoading(false);
-
-    if (signInErr) {
-      setError(signInErr.message);
-      return;
+    const params = new URLSearchParams({ email: emailTrim });
+    if (body.already_registered_unverified) {
+      params.set("pending", "1");
     }
-
-    router.push("/notices");
+    router.push(`/verify-email?${params.toString()}`);
   }
 
   return (
@@ -122,19 +111,19 @@ export default function SignupPage() {
 
           <div className={styles.fieldGroup}>
             <label htmlFor="signup-email" className={styles.label}>
-              college email
+              email address
             </label>
             <input
               id="signup-email"
               className={styles.input}
               type="email"
-              placeholder="name.branch@tcetmumbai.in"
+              placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
               autoComplete="email"
             />
-            <span className={styles.hint}>Must be your registered @tcetmumbai.in email</span>
+            <span className={styles.hint}>Any valid email works (verification required)</span>
           </div>
 
           <div className={styles.fieldGroup}>
@@ -223,7 +212,7 @@ export default function SignupPage() {
                 <Link href="/privacy" target="_blank" className={styles.checkboxLink}>
                   Privacy Notice
                 </Link>{" "}
-                under India's DPDP Act 2023.
+                under India&apos;s DPDP Act 2023.
               </span>
             </label>
           </div>
@@ -231,7 +220,7 @@ export default function SignupPage() {
           {error && <p className={styles.error} role="alert">{error}</p>}
 
           <button className={styles.button} disabled={loading} type="submit">
-            {loading ? "creating your desk..." : "enter margins →"}
+            {loading ? "sending verification email..." : "create account & verify email →"}
           </button>
         </form>
 
@@ -240,6 +229,12 @@ export default function SignupPage() {
             Already have an account?{" "}
             <Link href="/login" className={styles.linkHighlight}>
               Log in here →
+            </Link>
+          </p>
+          <p className={styles.switchText}>
+            Registered earlier?{" "}
+            <Link href="/verify-email" className={styles.linkHighlight}>
+              Verify email or resend code →
             </Link>
           </p>
           <div className={styles.divider}>

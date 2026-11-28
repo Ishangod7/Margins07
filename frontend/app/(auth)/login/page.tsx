@@ -1,17 +1,22 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import styles from "../auth.module.css";
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const verifiedFlag = searchParams.get("verified") === "1";
+  const expiredFlag = searchParams.get("expired") === "1";
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -21,22 +26,39 @@ export default function LoginPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setUnverifiedEmail(null);
     setLoading(true);
 
     const emailClean = email.trim().toLowerCase();
     const supabase = createClient();
-    const { error: authErr } = await supabase.auth.signInWithPassword({
+    const { data, error: authErr } = await supabase.auth.signInWithPassword({
       email: emailClean,
       password,
     });
-    setLoading(false);
 
     if (authErr) {
+      setLoading(false);
+      if (authErr.message.toLowerCase().includes("confirm")) {
+        setUnverifiedEmail(emailClean);
+        setError("Your email is not verified yet. Please verify it before logging in.");
+        return;
+      }
       // Generic error message for security so as not to disclose email existence
       setError("Invalid email or password. Please verify your credentials or ask your CR.");
       return;
     }
+
+    if (data.user && !data.user.email_confirmed_at) {
+      await supabase.auth.signOut();
+      setLoading(false);
+      setUnverifiedEmail(emailClean);
+      setError("Please verify your email address before accessing your study desk.");
+      return;
+    }
+
+    setLoading(false);
     router.push("/notices");
+    router.refresh();
   }
 
   return (
@@ -51,16 +73,28 @@ export default function LoginPage() {
         <h1 className={styles.title}>welcome back</h1>
         <p className={styles.sub}>log in to your campus desk</p>
 
+        {verifiedFlag && (
+          <div className={styles.successBanner} role="status">
+            Email verified! Log in below to open your study desk.
+          </div>
+        )}
+
+        {expiredFlag && !verifiedFlag && (
+          <div className={styles.infoBanner} role="status">
+            Your session expired. Please log in again to continue.
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className={styles.form}>
           <div className={styles.fieldGroup}>
             <label htmlFor="login-email" className={styles.label}>
-              college email
+              email address
             </label>
             <input
               id="login-email"
               className={styles.input}
               type="email"
-              placeholder="e.g. name.branch@tcetmumbai.in"
+              placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -105,7 +139,20 @@ export default function LoginPage() {
             </div>
           </div>
 
-          {error && <p className={styles.error} role="alert">{error}</p>}
+          {unverifiedEmail && (
+            <div className={styles.warnBox} role="alert">
+              <span>{error}</span>
+              <Link
+                href={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}`}
+                className={styles.linkHighlight}
+                style={{ alignSelf: "flex-start" }}
+              >
+                Verify email or resend confirmation link →
+              </Link>
+            </div>
+          )}
+
+          {error && !unverifiedEmail && <p className={styles.error} role="alert">{error}</p>}
 
           <button className={styles.button} disabled={loading} type="submit">
             {loading ? "logging in..." : "log in to margins →"}
@@ -120,7 +167,7 @@ export default function LoginPage() {
 
         <div className={styles.linksWrap}>
           <p className={styles.switchText}>
-            Don't have an account yet?{" "}
+            Don&apos;t have an account yet?{" "}
             <Link href="/signup" className={styles.linkHighlight}>
               Create an account →
             </Link>
@@ -144,5 +191,22 @@ export default function LoginPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className={styles.page}>
+          <div className={styles.card}>
+            <h1 className={styles.title}>welcome back</h1>
+            <p className={styles.sub}>loading your desk...</p>
+          </div>
+        </main>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   );
 }

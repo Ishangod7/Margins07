@@ -18,6 +18,8 @@ export default function robots(): MetadataRoute.Robots {
           "/subjects",
           "/revision",
           "/timetable",
+          "/verify-email",
+          "/auth/",
           "/api/",
         ],
       },

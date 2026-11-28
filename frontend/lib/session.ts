@@ -9,12 +9,25 @@ export const requireSession = cache(async () => {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) redirect("/intro");
+
+  const email = session.user?.email ?? "";
+  const verifyTarget = email
+    ? `/verify-email?email=${encodeURIComponent(email)}`
+    : "/verify-email";
+
+  if (session.user && !session.user.email_confirmed_at) {
+    redirect(verifyTarget);
+  }
+
   const token = session.access_token;
   try {
-    const me = await apiFetch<Me>("/me", token, { next: { revalidate: 120 } } as any);
+    const me = await apiFetch<Me>("/me", token, { next: { revalidate: 120 } } as RequestInit & { next?: { revalidate: number } });
     return { token, me };
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) redirect("/login?expired=1");
+    if (e instanceof ApiError && e.status === 403 && e.message.toLowerCase().includes("verif")) {
+      redirect(verifyTarget);
+    }
     throw e;
   }
 });

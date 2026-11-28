@@ -15,6 +15,7 @@ import {
   SparklesIcon,
 } from "@/components/ui/Icons";
 import styles from "./intro.module.css";
+import { AuthHashForwarder } from "@/components/auth/AuthHashForwarder";
 
 export const metadata: Metadata = {
   title: "About Margins — TCET AI&DS Division A",
@@ -25,6 +26,7 @@ export const metadata: Metadata = {
 export default function IntroPage() {
   return (
     <main className={styles.introPage}>
+      <AuthHashForwarder />
       {/* Topbar matching AppShell */}
       <header className={styles.topbar}>
         <Link href="/" className={styles.brand} aria-label="Margins Home">
@@ -335,7 +337,7 @@ export default function IntroPage() {
               <div className={styles.factPill}>CODE</div>
               <div>
                 <div className={styles.factTitle}>CR Invite Gated</div>
-                <div className={styles.factDesc}>Verified with your college email</div>
+                <div className={styles.factDesc}>Verified with your email address</div>
               </div>
             </div>
           </section>
@@ -381,7 +383,7 @@ export default function IntroPage() {
           <section className={`card ${styles.aiCard}`}>
             <div className={styles.aiTitle}>claim your desk</div>
             <div className={styles.aiText}>
-              Registration takes 30 seconds. All you need is your college email and the current
+              Registration takes 30 seconds. All you need is your email address and the current
               Division A invite code from your CR.
             </div>
             <Link

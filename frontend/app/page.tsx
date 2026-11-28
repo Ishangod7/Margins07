@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import AppShell from "@/components/layout/AppShell";
 import { apiFetch, type Notice } from "@/lib/api";
 import { requireSession } from "@/lib/session";
@@ -15,7 +16,26 @@ function fmtDate(d: Date) {
   return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
 }
 
-export default async function HomePage() {
+export default async function HomePage(props: {
+  searchParams?: Promise<{
+    code?: string;
+    token_hash?: string;
+    type?: string;
+    error?: string;
+    error_description?: string;
+  }>;
+}) {
+  const sp = (await props.searchParams) ?? {};
+  if (sp.code || sp.token_hash || sp.error) {
+    const qs = new URLSearchParams();
+    if (sp.code) qs.set("code", sp.code);
+    if (sp.token_hash) qs.set("token_hash", sp.token_hash);
+    if (sp.type) qs.set("type", sp.type);
+    if (sp.error) qs.set("error", sp.error);
+    if (sp.error_description) qs.set("error_description", sp.error_description);
+    redirect(`/auth/callback?${qs.toString()}`);
+  }
+
   const { token, me } = await requireSession();
   const all = await apiFetch<Notice[]>("/notices", token).catch(() => [] as Notice[]);
   const profile = me.profile;
