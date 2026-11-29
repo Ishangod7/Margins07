@@ -21,7 +21,7 @@ export const requireSession = cache(async () => {
 
   const token = session.access_token;
   try {
-    const me = await apiFetch<Me>("/me", token, { next: { revalidate: 120 } } as RequestInit & { next?: { revalidate: number } });
+    const me = await apiFetch<Me>("/me", token);
     return { token, me };
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) redirect("/login?expired=1");

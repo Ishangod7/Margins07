@@ -318,9 +318,10 @@ export class ApiError extends Error {
 
 export async function apiFetch<T>(path: string, token: string | null, init: RequestInit = {}): Promise<T> {
   const { headers, cache, next, ...rest } = init as RequestInit & { next?: any };
+  const cacheOption = cache !== undefined ? { cache } : next ? {} : { cache: "no-store" as const };
   const res = await fetch(`${API_URL}${path}`, {
     ...rest,
-    cache: cache ?? "no-store",
+    ...cacheOption,
     ...(next ? { next } : {}),
     headers: {
       "Content-Type": "application/json",

@@ -3,6 +3,7 @@ from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from ..auth import CurrentUser, get_current_user
 from ..db import supabase_admin
+from ..utils import make_initials
 
 router = APIRouter(prefix="/search", tags=["search"])
 
@@ -29,15 +30,6 @@ def _membership(user: CurrentUser) -> str:
     cid = m.data["class_id"]
     _SEARCH_MEMBERSHIP_CACHE[user.user_id] = (now + 60.0, cid)
     return cid
-
-
-def make_initials(name: str) -> str:
-    parts = name.strip().split()
-    if not parts:
-        return "?"
-    if len(parts) == 1:
-        return parts[0][:2].upper()
-    return (parts[0][0] + parts[-1][0]).upper()
 
 
 @router.get("")

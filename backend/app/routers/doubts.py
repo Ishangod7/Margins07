@@ -6,15 +6,18 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from ..auth import CurrentUser, get_current_user
 from ..db import supabase_admin
+from ..utils import fetch_profile_names, is_valid_uuid
 
 router = APIRouter(prefix="/doubts", tags=["doubts"])
 
 _MEMBERSHIP_CACHE: dict[str, tuple[float, str]] = {}
 _SUBJECTS_MAP_CACHE: dict[str, tuple[float, dict]] = {}
+_SUBJECTS_BY_CODE_CACHE: dict[str, tuple[float, dict[str, dict]]] = {}
 _PROFILES_NAME_CACHE: dict[str, tuple[float, str]] = {}
 _DOUBTS_CACHE: dict[str, tuple[float, list, dict, dict]] = {}
 _COMMENTS_STORE: dict[str, list[dict]] = {}
 _SEED_ANSWERS_STORE: dict[str, list[dict]] = {}
+_SEED_DOUBT_FOLLOWS: set[tuple[str, str]] = set()
 
 
 def _membership(user: CurrentUser) -> str:
@@ -45,28 +48,31 @@ def _is_cr(user_id: str) -> bool:
 
 
 def _get_profile_names(user_ids: list[str]) -> dict[str, str]:
-    import re
-    now = time.time()
-    name_map = {}
-    missing_ids = []
-    uuid_pat = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.IGNORECASE)
-    for uid in set(user_ids):
-        if not uid:
-            continue
-        if uid in _PROFILES_NAME_CACHE and now < _PROFILES_NAME_CACHE[uid][0]:
-            name_map[uid] = _PROFILES_NAME_CACHE[uid][1]
-        elif uuid_pat.match(str(uid)):
-            missing_ids.append(uid)
+    return fetch_profile_names(supabase_admin, user_ids, cache=_PROFILES_NAME_CACHE)
 
-    if missing_ids:
-        try:
-            profiles = supabase_admin.table("profiles").select("id, display_name").in_("id", missing_ids).execute().data or []
-            for p in profiles:
-                name_map[p["id"]] = p["display_name"]
-                _PROFILES_NAME_CACHE[p["id"]] = (now + 300.0, p["display_name"])
-        except Exception as e:
-            print("[PROFILE NAME ERROR]:", e)
-    return name_map
+
+def _get_subjects_by_code(class_id: str) -> dict[str, dict]:
+    """Fetch {UPPER_CODE: {id, name, code}} for a class so seed doubts align with live subject IDs."""
+    now = time.time()
+    cached = _SUBJECTS_BY_CODE_CACHE.get(class_id)
+    if cached and now < cached[0]:
+        return cached[1]
+    rows = (
+        supabase_admin.table("subjects")
+        .select("id, name, code")
+        .eq("class_id", class_id)
+        .execute()
+        .data
+        or []
+    )
+    by_code: dict[str, dict] = {}
+    for s in rows:
+        code = (s.get("code") or "").strip().upper()
+        if code:
+            by_code[code] = s
+        _SUBJECTS_MAP_CACHE[s["id"]] = (now + 300.0, s)
+    _SUBJECTS_BY_CODE_CACHE[class_id] = (now + 300.0, by_code)
+    return by_code
 
 
 class DoubtCreateIn(BaseModel):
@@ -293,37 +299,48 @@ def list_doubts(
         _, cached_doubts, sub_map, name_map = _DOUBTS_CACHE[class_id]
         doubts = [dict(d) for d in cached_doubts]
     else:
-        query = supabase_admin.table("doubts").select("*").eq("class_id", class_id)
-
-        if subject_id:
-            query = query.eq("subject_id", subject_id)
-
-        if status and status in ("open", "answered", "solved"):
-            query = query.eq("status", status)
-
-        if mine:
-            query = query.eq("created_by", user.user_id)
-
-        if q and q.strip():
-            term = q.strip()
-            query = query.or_(f"title.ilike.%{term}%,body.ilike.%{term}%")
-
-        if sort == "unanswered":
-            query = query.eq("answer_count", 0).order("created_at", desc=True)
-        elif sort == "popular":
-            query = query.order("follow_count", desc=True).order("answer_count", desc=True)
+        if subject_id and not is_valid_uuid(subject_id):
+            doubts = []
         else:
-            query = query.order("created_at", desc=True)
+            query = supabase_admin.table("doubts").select("*").eq("class_id", class_id)
 
-        doubts = query.limit(50).execute().data or []
+            if subject_id:
+                query = query.eq("subject_id", subject_id)
 
-        # Augment with curated curriculum doubts
+            if status and status in ("open", "answered", "solved"):
+                query = query.eq("status", status)
+
+            if mine:
+                query = query.eq("created_by", user.user_id)
+
+            if q and q.strip():
+                term = q.strip()
+                query = query.or_(f"title.ilike.%{term}%,body.ilike.%{term}%")
+
+            if sort == "unanswered":
+                query = query.eq("answer_count", 0).order("created_at", desc=True)
+            elif sort == "popular":
+                query = query.order("follow_count", desc=True).order("answer_count", desc=True)
+            else:
+                query = query.order("created_at", desc=True)
+
+            doubts = query.limit(50).execute().data or []
+
+        # Augment with curated curriculum doubts bound to the live class & subject IDs
+        code_map = _get_subjects_by_code(class_id)
         existing_ids = {d["id"] for d in doubts}
         seeds = _get_seed_doubts()
         filtered_seeds = []
         for s in seeds:
             if s["id"] in existing_ids:
                 continue
+            s["class_id"] = class_id
+            seed_code = ((s.get("subject") or {}).get("code") or "").strip().upper()
+            if seed_code and seed_code in code_map:
+                live_sub = code_map[seed_code]
+                s["subject_id"] = live_sub["id"]
+                s["subject"] = live_sub
+
             if subject_id and s.get("subject_id") != subject_id:
                 continue
             if status and s.get("status") != status:
@@ -340,8 +357,8 @@ def list_doubts(
 
         doubts = doubts + filtered_seeds
 
-        # Resolve subjects
-        sub_ids = [d["subject_id"] for d in doubts if d.get("subject_id")]
+        # Resolve subjects (UUID IDs only to avoid invalid-uuid PostgREST errors)
+        sub_ids = [d["subject_id"] for d in doubts if is_valid_uuid(d.get("subject_id"))]
         sub_map = {}
         missing_sub_ids = []
         for sid in set(sub_ids):
@@ -363,14 +380,14 @@ def list_doubts(
         if is_default:
             _DOUBTS_CACHE[class_id] = (now + 20.0, [dict(d) for d in doubts], sub_map, name_map)
 
-    # Check follows for current user
-    doubt_ids = [d["id"] for d in doubts]
+    # Check follows for current user (DB doubts use UUID query; seed doubts use memory set)
+    uuid_doubt_ids = [d["id"] for d in doubts if is_valid_uuid(d.get("id"))]
     followed_ids = set()
-    if doubt_ids:
+    if uuid_doubt_ids:
         follows = (
             supabase_admin.table("doubt_follows")
             .select("doubt_id")
-            .in_("doubt_id", doubt_ids)
+            .in_("doubt_id", uuid_doubt_ids)
             .eq("user_id", user.user_id)
             .execute()
             .data or []
@@ -379,9 +396,16 @@ def list_doubts(
 
     for d in doubts:
         sid = d.get("subject_id")
-        d["subject"] = sub_map.get(sid)
-        d["author_name"] = name_map.get(d.get("created_by"), "Classmate")
-        d["is_followed"] = d["id"] in followed_ids
+        if sid and sid in sub_map:
+            d["subject"] = sub_map[sid]
+        d["author_name"] = d.get("author_name") or name_map.get(d.get("created_by"), "Classmate")
+        if str(d.get("id", "")).startswith("seed-doubt-"):
+            is_seed_followed = (d["id"], user.user_id) in _SEED_DOUBT_FOLLOWS
+            d["is_followed"] = is_seed_followed
+            if is_seed_followed:
+                d["follow_count"] = d.get("follow_count", 0) + 1
+        else:
+            d["is_followed"] = d["id"] in followed_ids
         d["is_mine"] = d.get("created_by") == user.user_id
 
     return doubts
@@ -432,16 +456,18 @@ def get_doubt_detail(doubt_id: str, user: CurrentUser = Depends(get_current_user
         if not match:
             raise HTTPException(404, "Doubt not found")
         doubt = dict(match)
-        # Check doubt follow
-        follow = (
-            supabase_admin.table("doubt_follows")
-            .select("id")
-            .eq("doubt_id", doubt_id)
-            .eq("user_id", user.user_id)
-            .maybe_single()
-            .execute()
-        )
-        doubt["is_followed"] = bool(follow and follow.data)
+        doubt["class_id"] = class_id
+        code_map = _get_subjects_by_code(class_id)
+        seed_code = ((doubt.get("subject") or {}).get("code") or "").strip().upper()
+        if seed_code and seed_code in code_map:
+            live_sub = code_map[seed_code]
+            doubt["subject_id"] = live_sub["id"]
+            doubt["subject"] = live_sub
+
+        is_followed = (doubt_id, user.user_id) in _SEED_DOUBT_FOLLOWS
+        doubt["is_followed"] = is_followed
+        if is_followed:
+            doubt["follow_count"] = doubt.get("follow_count", 0) + 1
         doubt["is_mine"] = doubt.get("created_by") == user.user_id
 
         # Merge base answers and dynamic answers
@@ -452,6 +478,9 @@ def get_doubt_detail(doubt_id: str, user: CurrentUser = Depends(get_current_user
             a["comments"] = _get_answer_comments(a["id"], user.user_id)
         doubt["answers"] = all_answers
         return doubt
+
+    if not is_valid_uuid(doubt_id):
+        raise HTTPException(404, "Doubt not found")
 
     doubt_res = (
         supabase_admin.table("doubts")
@@ -557,6 +586,9 @@ def post_answer(doubt_id: str, body: AnswerCreateIn, user: CurrentUser = Depends
         _SEED_ANSWERS_STORE.setdefault(doubt_id, []).append(row)
         return row
 
+    if not is_valid_uuid(doubt_id):
+        raise HTTPException(404, "Doubt not found in your class")
+
     # Verify doubt exists in class
     doubt = (
         supabase_admin.table("doubts")
@@ -578,6 +610,7 @@ def post_answer(doubt_id: str, body: AnswerCreateIn, user: CurrentUser = Depends
     res = supabase_admin.table("answers").insert(row).execute()
     if not res.data:
         raise HTTPException(500, "Failed to post answer")
+    _DOUBTS_CACHE.pop(class_id, None)
     ans_data = res.data[0]
     ans_data["comments"] = []
     return ans_data
@@ -589,20 +622,14 @@ def toggle_follow_doubt(doubt_id: str, user: CurrentUser = Depends(get_current_u
 
     if doubt_id.startswith("seed-doubt-"):
         pair = (doubt_id, user.user_id)
-        existing = (
-            supabase_admin.table("doubt_follows")
-            .select("id")
-            .eq("doubt_id", doubt_id)
-            .eq("user_id", user.user_id)
-            .maybe_single()
-            .execute()
-        )
-        if existing and existing.data:
-            supabase_admin.table("doubt_follows").delete().eq("doubt_id", doubt_id).eq("user_id", user.user_id).execute()
+        if pair in _SEED_DOUBT_FOLLOWS:
+            _SEED_DOUBT_FOLLOWS.remove(pair)
             return {"followed": False}
-        else:
-            supabase_admin.table("doubt_follows").insert({"doubt_id": doubt_id, "user_id": user.user_id}).execute()
-            return {"followed": True}
+        _SEED_DOUBT_FOLLOWS.add(pair)
+        return {"followed": True}
+
+    if not is_valid_uuid(doubt_id):
+        raise HTTPException(404, "Doubt not found")
 
     doubt = (
         supabase_admin.table("doubts")
@@ -626,15 +653,19 @@ def toggle_follow_doubt(doubt_id: str, user: CurrentUser = Depends(get_current_u
 
     if existing and existing.data:
         supabase_admin.table("doubt_follows").delete().eq("doubt_id", doubt_id).eq("user_id", user.user_id).execute()
+        _DOUBTS_CACHE.pop(class_id, None)
         return {"followed": False}
     else:
         supabase_admin.table("doubt_follows").insert({"doubt_id": doubt_id, "user_id": user.user_id}).execute()
+        _DOUBTS_CACHE.pop(class_id, None)
         return {"followed": True}
 
 
 @router.delete("/{doubt_id}", status_code=204)
 def delete_doubt(doubt_id: str, user: CurrentUser = Depends(get_current_user)):
     class_id = _membership(user)
+    if not is_valid_uuid(doubt_id):
+        raise HTTPException(404, "Doubt not found")
 
     doubt = (
         supabase_admin.table("doubts")
@@ -653,6 +684,7 @@ def delete_doubt(doubt_id: str, user: CurrentUser = Depends(get_current_user)):
         raise HTTPException(403, "Only the author or a CR can delete this doubt")
 
     supabase_admin.table("doubts").delete().eq("id", doubt_id).execute()
+    _DOUBTS_CACHE.pop(class_id, None)
     return None
 
 
@@ -706,6 +738,7 @@ def toggle_accept_answer(answer_id: str, user: CurrentUser = Depends(get_current
         # Unaccept
         supabase_admin.table("answers").update({"is_accepted": False}).eq("id", answer_id).execute()
         supabase_admin.table("doubts").update({"status": "answered", "accepted_answer_id": None}).eq("id", doubt_id).execute()
+        _DOUBTS_CACHE.pop(class_id, None)
         return {"is_accepted": False, "doubt_status": "answered"}
     else:
         # Unaccept any previous accepted answer for this doubt
@@ -713,6 +746,7 @@ def toggle_accept_answer(answer_id: str, user: CurrentUser = Depends(get_current
         # Accept this one
         supabase_admin.table("answers").update({"is_accepted": True}).eq("id", answer_id).execute()
         supabase_admin.table("doubts").update({"status": "solved", "accepted_answer_id": answer_id}).eq("id", doubt_id).execute()
+        _DOUBTS_CACHE.pop(class_id, None)
         return {"is_accepted": True, "doubt_status": "solved"}
 
 

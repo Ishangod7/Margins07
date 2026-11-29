@@ -264,7 +264,7 @@ def list_revision_shelf(user: CurrentUser = Depends(get_current_user)):
     try:
         res = (
             supabase_admin.table("resources")
-            .select("id, title, description, kind, unit, tags, external_url, file_name, created_at, subjects(code, name)")
+            .select("id, title, description, kind, unit, tags, external_url, file_name, created_at, subject_id, subjects(code, name)")
             .eq("class_id", class_id)
             .in_("kind", ["pyq", "notes"])
             .order("created_at", desc=True)
@@ -275,6 +275,7 @@ def list_revision_shelf(user: CurrentUser = Depends(get_current_user)):
             subj = r.get("subjects") or {}
             code = subj.get("code") or "GEN"
             name = subj.get("name") or "Coursework"
+            sid = r.get("subject_id")
             items.append({
                 "id": f"res-{r['id']}",
                 "subject_code": code,
@@ -287,7 +288,7 @@ def list_revision_shelf(user: CurrentUser = Depends(get_current_user)):
                 "exam_frequency": "Class Shared Material",
                 "high_yield": True,
                 "author_name": "Classmate",
-                "resource_link": f"/resources?subject_id={code}",
+                "resource_link": f"/resources?subject_id={sid}" if sid else f"/resources?q={r.get('title', '')}",
             })
     except Exception:
         pass

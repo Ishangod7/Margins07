@@ -136,59 +136,6 @@ def update_privacy(body: PrivacyUpdate, user: CurrentUser = Depends(get_current_
     return res.data[0]
 
 
-@router.get("/me/export")
-def export_my_data(user: CurrentUser = Depends(get_current_user)):
-    # 1. Profile
-    profile = (
-        supabase_admin.table("profiles")
-        .select("*")
-        .eq("id", user.user_id)
-        .maybe_single()
-        .execute()
-        .data
-    )
-
-    # 2. Resources uploaded
-    resources = (
-        supabase_admin.table("resources")
-        .select("id, title, description, kind, file_name, file_size, download_count, save_count, created_at")
-        .eq("uploaded_by", user.user_id)
-        .execute()
-        .data
-        or []
-    )
-
-    # 3. Doubts asked
-    doubts = (
-        supabase_admin.table("doubts")
-        .select("id, title, body, status, tags, answer_count, follow_count, created_at")
-        .eq("asked_by", user.user_id)
-        .execute()
-        .data
-        or []
-    )
-
-    # 4. Answers given
-    answers = (
-        supabase_admin.table("answers")
-        .select("id, doubt_id, body, is_accepted, helpful_count, created_at")
-        .eq("answered_by", user.user_id)
-        .execute()
-        .data
-        or []
-    )
-
-    return {
-        "export_date": datetime.now(timezone.utc).isoformat(),
-        "user_id": user.user_id,
-        "email": user.email,
-        "profile": profile,
-        "resources_uploaded": resources,
-        "doubts_asked": doubts,
-        "answers_given": answers,
-    }
-
-
 @router.get("/me/saved")
 def get_my_saved(user: CurrentUser = Depends(get_current_user)):
     # 1. Fetch saved resources

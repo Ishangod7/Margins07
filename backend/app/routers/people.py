@@ -3,6 +3,7 @@ from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from ..auth import CurrentUser, get_current_user
 from ..db import supabase_admin
+from ..utils import is_valid_uuid, make_initials
 
 router = APIRouter(prefix="/people", tags=["people"])
 
@@ -30,15 +31,6 @@ def _membership(user: CurrentUser) -> str:
     cid = m.data["class_id"]
     _PEOPLE_MEMBERSHIP_CACHE[user.user_id] = (now + 60.0, cid)
     return cid
-
-
-def make_initials(name: str) -> str:
-    parts = name.strip().split()
-    if not parts:
-        return "?"
-    if len(parts) == 1:
-        return parts[0][:2].upper()
-    return (parts[0][0] + parts[-1][0]).upper()
 
 
 @router.get("")
@@ -178,6 +170,8 @@ def get_person(
     user: CurrentUser = Depends(get_current_user),
 ):
     class_id = _membership(user)
+    if not is_valid_uuid(person_id):
+        raise HTTPException(404, "Student not found in your class")
     is_self = person_id == user.user_id
 
     # Verify target person is in the same class

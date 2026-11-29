@@ -4,6 +4,7 @@ from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException
 from ..auth import CurrentUser, get_current_user
 from ..db import supabase_admin
+from ..utils import is_valid_uuid, fetch_profile_names
 
 router = APIRouter(prefix="/subjects", tags=["subjects"])
 
@@ -149,6 +150,8 @@ def get_subject_hub(subject_id: str, user: CurrentUser = Depends(get_current_use
     - Units breakdown (Unit 1 to Unit 6)
     """
     class_id = _membership(user)
+    if not is_valid_uuid(subject_id):
+        raise HTTPException(404, "Subject not found in your class")
 
     # 1. Fetch Subject
     subj_res = (
@@ -166,7 +169,7 @@ def get_subject_hub(subject_id: str, user: CurrentUser = Depends(get_current_use
     # 2. Fetch Resources for this subject
     resources_res = (
         supabase_admin.table("resources")
-        .select("id, title, description, kind, unit, tags, file_name, file_size, mime_type, external_url, save_count, created_at, uploader_id, profiles(display_name)")
+        .select("id, title, description, kind, unit, tags, file_name, file_size, mime_type, external_url, save_count, created_at, created_by")
         .eq("subject_id", subject_id)
         .eq("class_id", class_id)
         .order("created_at", desc=True)
@@ -187,35 +190,42 @@ def get_subject_hub(subject_id: str, user: CurrentUser = Depends(get_current_use
         )
         saved_ids = {s["resource_id"] for s in (saves_res.data or [])}
 
-    resources = []
-    unit_counts: Dict[str, int] = {f"Unit {i}": 0 for i in range(1, 7)}
-    for r in raw_resources:
-        prof = r.pop("profiles", None) or {}
-        uploader_name = prof.get("display_name") if isinstance(prof, dict) else "Classmate"
-        r["uploader_name"] = uploader_name
-        r["is_saved"] = r["id"] in saved_ids
-        r["is_mine"] = r.get("uploader_id") == user.user_id
-        resources.append(r)
-
-        u = r.get("unit")
-        if u and u in unit_counts:
-            unit_counts[u] += 1
-
     # 3. Fetch Doubts for this subject
     doubts_res = (
         supabase_admin.table("doubts")
-        .select("id, title, body, status, answer_count, created_at, author_id, profiles(display_name)")
+        .select("id, title, body, status, answer_count, created_at, created_by")
         .eq("subject_id", subject_id)
         .eq("class_id", class_id)
         .order("created_at", desc=True)
         .execute()
     )
     raw_doubts = doubts_res.data or []
+
+    creator_ids = [r.get("created_by") for r in raw_resources if r.get("created_by")] + [
+        d.get("created_by") for d in raw_doubts if d.get("created_by")
+    ]
+    name_map = fetch_profile_names(supabase_admin, creator_ids)
+
+    resources = []
+    unit_counts: Dict[str, int] = {f"Unit {i}": 0 for i in range(1, 7)}
+    for r in raw_resources:
+        creator_id = r.get("created_by")
+        r["uploader_id"] = creator_id
+        r["uploader_name"] = name_map.get(creator_id, "Classmate")
+        r["is_saved"] = r["id"] in saved_ids
+        r["is_mine"] = creator_id == user.user_id
+        resources.append(r)
+
+        u = r.get("unit")
+        if u and u in unit_counts:
+            unit_counts[u] += 1
+
     doubts = []
     for d in raw_doubts:
-        prof = d.pop("profiles", None) or {}
-        d["author_name"] = prof.get("display_name") if isinstance(prof, dict) else "Classmate"
-        d["is_mine"] = d.get("author_id") == user.user_id
+        creator_id = d.get("created_by")
+        d["author_id"] = creator_id
+        d["author_name"] = name_map.get(creator_id, "Classmate")
+        d["is_mine"] = creator_id == user.user_id
         doubts.append(d)
 
     # 4. Fetch Peer Helpers for this subject

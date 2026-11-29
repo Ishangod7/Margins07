@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from ..auth import CurrentUser, get_current_user
 from ..db import supabase_admin
+from ..utils import fetch_profile_names, is_valid_uuid
 
 router = APIRouter(prefix="/resources", tags=["resources"])
 
@@ -142,6 +143,9 @@ def list_resources(
 ):
     class_id = _membership(user)
 
+    if subject_id and not is_valid_uuid(subject_id):
+        return []
+
     query = supabase_admin.table("resources").select("*").eq("class_id", class_id)
 
     if subject_id:
@@ -180,19 +184,7 @@ def list_resources(
 
     # Populate author names with cache
     author_ids = [r["created_by"] for r in resources if r.get("created_by")]
-    name_map = {}
-    missing_author_ids = []
-    for aid in set(author_ids):
-        if aid in _PROFILES_NAME_CACHE and now < _PROFILES_NAME_CACHE[aid][0]:
-            name_map[aid] = _PROFILES_NAME_CACHE[aid][1]
-        else:
-            missing_author_ids.append(aid)
-
-    if missing_author_ids:
-        profiles = supabase_admin.table("profiles").select("id, display_name").in_("id", missing_author_ids).execute().data or []
-        for p in profiles:
-            name_map[p["id"]] = p["display_name"]
-            _PROFILES_NAME_CACHE[p["id"]] = (now + 300.0, p["display_name"])
+    name_map = fetch_profile_names(supabase_admin, author_ids, cache=_PROFILES_NAME_CACHE)
 
     # Check saves for current user
     saved_ids = set()
@@ -261,6 +253,8 @@ def create_resource(body: ResourceCreateIn, user: CurrentUser = Depends(get_curr
 @router.get("/{resource_id}")
 def get_resource(resource_id: str, user: CurrentUser = Depends(get_current_user)):
     class_id = _membership(user)
+    if not is_valid_uuid(resource_id):
+        raise HTTPException(404, "Resource not found")
     r = (
         supabase_admin.table("resources")
         .select("*")
@@ -296,6 +290,8 @@ def get_resource(resource_id: str, user: CurrentUser = Depends(get_current_user)
 @router.get("/{resource_id}/download")
 def download_resource(resource_id: str, user: CurrentUser = Depends(get_current_user)):
     class_id = _membership(user)
+    if not is_valid_uuid(resource_id):
+        raise HTTPException(404, "Resource not found")
     r = (
         supabase_admin.table("resources")
         .select("id, kind, file_path, external_url, download_count")
@@ -329,6 +325,8 @@ def download_resource(resource_id: str, user: CurrentUser = Depends(get_current_
 @router.post("/{resource_id}/save")
 def toggle_save(resource_id: str, user: CurrentUser = Depends(get_current_user)):
     class_id = _membership(user)
+    if not is_valid_uuid(resource_id):
+        raise HTTPException(404, "Resource not found")
     r = (
         supabase_admin.table("resources")
         .select("id, save_count")
@@ -367,6 +365,8 @@ def toggle_save(resource_id: str, user: CurrentUser = Depends(get_current_user))
 @router.delete("/{resource_id}", status_code=204)
 def delete_resource(resource_id: str, user: CurrentUser = Depends(get_current_user)):
     class_id = _membership(user)
+    if not is_valid_uuid(resource_id):
+        raise HTTPException(404, "Resource not found")
     r = (
         supabase_admin.table("resources")
         .select("id, created_by, file_path")

@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from ..auth import CurrentUser, get_current_user
 from ..db import supabase_admin
+from ..utils import is_valid_uuid
 
 router = APIRouter(prefix="/notices", tags=["notices"])
 CATEGORIES = {"Academic", "Deadline", "Exam", "Assignment", "General", "Important"}
@@ -101,6 +102,8 @@ def create_notice(body: NoticeIn, user: CurrentUser = Depends(get_current_user))
 
 
 def _own_notice(notice_id: str, class_id: str):
+    if not is_valid_uuid(notice_id):
+        raise HTTPException(404, "Notice not found")
     n = supabase_admin.table("notices").select("id,is_pinned,class_id").eq("id", notice_id).maybe_single().execute()
     if not n or not n.data or n.data["class_id"] != class_id:
         raise HTTPException(404, "Notice not found")

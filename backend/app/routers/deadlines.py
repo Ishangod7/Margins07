@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from ..auth import CurrentUser, get_current_user
 from ..db import supabase_admin
+from ..utils import fetch_profile_names
 
 router = APIRouter(prefix="/deadlines", tags=["deadlines"])
 
@@ -170,15 +171,19 @@ def list_deadlines(user: CurrentUser = Depends(get_current_user)):
     try:
         notices_res = (
             supabase_admin.table("notices")
-            .select("id, title, content, category, published_at, created_at, profiles(display_name)")
+            .select("id, title, content, category, published_at, created_at, created_by")
             .eq("class_id", class_id)
             .in_("category", ["Deadline", "Assignment"])
             .order("published_at", desc=True)
             .execute()
         )
-        for n in (notices_res.data or []):
-            prof = n.get("profiles") or {}
-            author_name = prof.get("display_name") if isinstance(prof, dict) else "CR"
+        notice_rows = notices_res.data or []
+        name_map = fetch_profile_names(
+            supabase_admin,
+            [n.get("created_by") for n in notice_rows if n.get("created_by")],
+        )
+        for n in notice_rows:
+            author_name = name_map.get(n.get("created_by"), "CR")
             pub_date = n.get("published_at") or n.get("created_at")
             # Default due date to 5 days after publication if not specified
             due = (datetime.fromisoformat(pub_date.replace("Z", "+00:00")) + timedelta(days=5)).isoformat() if pub_date else datetime.now(timezone.utc).isoformat()
