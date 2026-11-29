@@ -224,6 +224,33 @@ export default function SignupPage() {
           </button>
         </form>
 
+        <div className={styles.oauthDivider}>
+          <span>or</span>
+        </div>
+
+        <button
+          type="button"
+          className={styles.googleBtn}
+          onClick={async () => {
+            const { createClient } = await import("@/lib/supabase/client");
+            const supabase = createClient();
+            await supabase.auth.signInWithOAuth({
+              provider: "google",
+              options: {
+                redirectTo: `${typeof window !== "undefined" ? window.location.origin : ""}/auth/callback`,
+              },
+            });
+          }}
+        >
+          <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="#4285F4" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.6 29.2 35 24 35c-6.1 0-11-4.9-11-11s4.9-11 11-11c2.8 0 5.3 1 7.3 2.7l5.7-5.7C33.6 7.2 29.1 5 24 5 12.4 5 3 14.4 3 26s9.4 21 21 21c10.6 0 20-7.7 20-21 0-1.4-.1-2.7-.4-3.5z"/>
+            <path fill="#34A853" d="M6.3 15.9l6.6 4.8C14.6 17 19 14 24 14c2.8 0 5.3 1 7.3 2.7l5.7-5.7C33.6 7.2 29.1 5 24 5 16.3 5 9.7 9.5 6.3 15.9z"/>
+            <path fill="#FBBC05" d="M24 47c5.1 0 9.8-1.7 13.4-4.7l-6.2-5.2C29.4 38.6 26.8 39.5 24 39.5c-5.2 0-9.6-3.4-11.2-8.1l-6.5 5C9.6 43.1 16.3 47 24 47z"/>
+            <path fill="#EA4335" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.3 5.6l6.2 5.2C40.9 36.1 45 31.5 45 26c0-1.4-.1-2.7-.4-3.5z"/>
+          </svg>
+          sign up with Google instead
+        </button>
+
         <div className={styles.linksWrap}>
           <p className={styles.switchText}>
             Already have an account?{" "}

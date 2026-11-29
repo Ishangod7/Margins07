@@ -372,3 +372,52 @@
   cursor: not-allowed;
 }
 
+.oauthDivider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 10px;
+  color: #8e8b81;
+  font-family: "Patrick Hand", cursive;
+  font-size: 13px;
+}
+
+.oauthDivider::before,
+.oauthDivider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(40, 39, 34, 0.2);
+}
+
+.googleBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 2px solid #282722;
+  background: #fff;
+  box-shadow: 3px 3px 0 #282722;
+  font-family: "Patrick Hand", cursive;
+  font-size: 16px;
+  font-weight: 600;
+  color: #282722;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  border-radius: 0;
+  margin-bottom: 4px;
+}
+
+.googleBtn:hover:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 2px 2px 0 #282722;
+  background: #f8f8f8;
+}
+
+.googleBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+

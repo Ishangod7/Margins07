@@ -45,11 +45,31 @@ def ensure_user_provisioned(auth_user: Any) -> None:
     app_meta = getattr(auth_user, "app_metadata", None) or {}
     user_meta = getattr(auth_user, "user_metadata", None) or {}
     class_id = app_meta.get("class_id")
+
+    # Google OAuth users who bypass the signup form have no class_id yet.
+    # Auto-assign to the single active class so they can access the app.
+    if not class_id:
+        try:
+            cls_res = supabase_admin.table("classes").select("id").limit(1).execute()
+            if cls_res and cls_res.data:
+                class_id = cls_res.data[0]["id"]
+                supabase_admin.auth.admin.update_user_by_id(
+                    uid, {"app_metadata": {**app_meta, "class_id": class_id}}
+                )
+        except Exception:
+            pass
+
     if not class_id:
         return
 
     email = getattr(auth_user, "email", None) or ""
-    raw_name = (user_meta.get("display_name") or email.split("@")[0] or "Student").strip()
+    raw_name = (
+        user_meta.get("display_name")
+        or user_meta.get("full_name")
+        or user_meta.get("name")
+        or email.split("@")[0]
+        or "Student"
+    ).strip()
     display_name = raw_name[:60]
 
     try:
